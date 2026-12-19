@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dêmin Dêmin Lobê</title>
+<style>
+*{box-sizing:border-box;font-family:Arial,sans-serif}body{margin:0;background:#f4f7f4}
+header{background:#1a7a3c;color:#fff;padding:14px;text-align:center}
+.logo{width:80px;height:80px;object-fit:cover;border-radius:50%;border:4px solid #d9a521;background:#fff}
+.wrap{max-width:640px;margin:auto;padding:12px}.card{background:#fff;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+h2,h3{color:#1a7a3c}input,select,textarea{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc;border-radius:10px;font-size:16px}
+button{width:100%;padding:13px;margin:8px 0;border:0;border-radius:10px;background:#1a7a3c;color:#fff;font-weight:bold;font-size:15px}
+button.gold{background:#d9a521}button.sec{background:#666;width:auto;padding:8px 12px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}.tabs button{width:auto;padding:9px 12px;background:#ddd;color:#222}.tabs button.on{background:#1a7a3c;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#fff;border-radius:12px;padding:14px}.big{font-size:22px;font-weight:bold;color:#1a7a3c}
+table{width:100%;border-collapse:collapse}th{background:#1a7a3c;color:#fff;padding:9px;text-align:left}td{padding:9px;border-bottom:1px solid #ddd}
+.total td{background:#fdf6e0;font-weight:bold}.scroll{overflow-x:auto}.trace{background:#fdf6e0;padding:10px;border-radius:10px;margin:10px 0}
+.badge{background:#fdf6e0;padding:4px 10px;border-radius:20px;font-weight:bold;font-size:13px}
+</style></head><body>
+<header><img class="logo" src="logo.png" onerror="this.style.display='none'">
+<h1>Dêmin Dêmin Lobê</h1></header>
+<div class="wrap" id="app"></div>
+<script>
+var LIEN=new URLSearchParams(location.search).get("lien")||"direction";
+var defaut={current:null,tab:"Accueil",edId:1,msgCible:"agents",codeDirection:"123456",
+agents:[{nom:"Agent1",code:"1234"}],
+editions:[{id:1,nom:"Ramadan",type:"mensuelle"},{id:2,nom:"Tabaski",type:"mensuelle"},{id:3,nom:"Paques",type:"mensuelle"},{id:4,nom:"Noel",type:"mensuelle"},{id:5,nom:"Nouvel An",type:"mensuelle"},{id:6,nom:"Kit exceptionnel",type:"exceptionnelle"}],
+kits:[{id:1,edId:1,nom:"Kit Ramadan",articles:[{article:"Riz 25 kg",nombre:1,prix:15000},{article:"Huile 5 L",nombre:2,prix:4500},{article:"Sucre 1 kg",nombre:3,prix:800}]},
+{id:2,edId:2,nom:"Kit Tabaski",articles:[{article:"Riz 25 kg",nombre:1,prix:15000},{article:"Huile 5 L",nombre:1,prix:4500}]},
+{id:3,edId:6,nom:"Kit exceptionnel",articles:[{article:"Article choisi par la cliente",nombre:1,prix:0}]}],
+clients:[{matricule:"A001",nom:"Cliente Test",tel:"0700000001"}],
+subs:[{id:1,matricule:"A001",nom:"Cliente Test",agent:"Agent1",edId:1,kitId:1,penalite:0}],
+mouvements:[{id:1,subId:1,montant:10000,date:"2026-12-01",agent:"Agent1"}],
+messages:[],accesDirection:{},lus:{}};
+var S=JSON.parse(localStorage.getItem("ddl_v2")||"null")||defaut;
+function save(){localStorage.setItem("ddl_v2",JSON.stringify(S));}
+function el(id){return document.getElementById(id);}
+function esc(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;");}
+function fmt(n){return Number(n||0).toLocaleString("fr-FR")+" F";}
+function ed(id){return S.editions.find(function(e){return e.id==id;})||S.editions[0];}
+function kit(id){return S.kits.find(function(k){return k.id==id;})||S.kits[0];}
+function objectif(s){return kit(s.kitId).articles.reduce(function(x,a){return x+a.nombre*a.prix;},0);}
+function cotise(id){return S.mouvements.filter(function(m){return m.subId==id;}).reduce(function(x,m){return x+m.montant;},0);}
+function dispatch(s){var c=cotise(s.id),o=objectif(s);return{c:c,o:o,pen:s.penalite||0,reste:Math.max(o+(s.penalite||0)-c,0),solde:c>=o+(s.penalite||0)};}
+function tableauKit(k,role){
+var h="<table><tr><th>Article</th><th>Nombre</th>";
+if(role==="direction")h+="<th>Prix unitaire</th><th>Prix total</th>";
+h+="</tr>";
+k.articles.forEach(function(a){h+="<tr><td>"+esc(a.article)+"</td><td>"+a.nombre+"</td>";
+if(role==="direction")h+="<td>"+fmt(a.prix)+"</td><td>"+fmt(a.nombre*a.prix)+"</td>";h+="</tr>";});
+if(role==="direction")h+="<tr class='total'><td colspan='3'>Total du kit</td><td>"+fmt(k.articles.reduce(function(x,a){return x+a.nombre*a.prix;},0))+"</td></tr>";
+return h+"</table>";}
+function mesMessagesCliente(mat){return S.messages.filter(function(m){return m.pourCliente===mat||m.pourCliente==="TOUTES";});}
+function nonLusCliente(mat){return mesMessagesCliente(mat).filter(function(m){return !S.lus[m.id+"_"+mat];}).length;}
+function lireMessageCliente(id){S.lus[id+"_"+S.current.slice(8)]=1;save();render();}
+function lireMessage(id){S.lus[id+"_"+S.current]=1;save();render();}
+function changerEdition(v){S.edId=Number(v);save();render();}
+function exporter(){var b=new Blob([JSON.stringify(S)],{type:"application/json"});var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="demin-donnees.json";a.click();}
+function importer(input){var f=input.files[0];if(!f)return;var r=new FileReader();r.onload=function(){S=JSON.parse(r.result);save();render();};r.readAsText(f);}
+function changerCode(){
+var old=el("old_code").value,n1=el("new_code").value,n2=el("new_code2").value;
+if(n1!==n2){alert("Les nouveaux codes ne sont pas pareils");return;}
+if(S.current==="Direction"){if(old!==S.codeDirection){alert("Ancien code faux");return;}S.codeDirection=n1;}
+else{var a=S.agents.find(function(x){return x.nom===S.current;});if(!a||old!==a.code){alert("Ancien code faux");return;}a.code=n1;}
+save();alert("Code change");render();}
+function envoyerMessage(){
+var texte=el("msg_texte").value.trim();if(!texte)return;
+var cible=S.msgCible||"agents";var m={id:Date.now(),date:new Date().toISOString().slice(0,10),texte:texte,destinataire:cible};
+if(cible==="agents"){m.pourAgent="TOUS_AGENTS";m.destinataire="Tous agents";}
+if(cible==="agent"){m.pourAgent=el("msg_agent").value;m.destinataire=m.pourAgent;}
+if(cible==="clients"){m.pourCliente="TOUTES";m.destinataire="Clientes "+ed(el("msg_ed").value).nom;}
+if(cible==="cliente"){m.pourCliente=el("msg_client").value;m.destinataire=m.pourCliente;}
+S.messages.push(m);save();render();}
+function imprimerRecu(id){
+var s=S.subs.find(function(x){return x.id==id;});var d=dispatch(s);
+var w=window.open("","_blank");
+w.document.write("<h2>Demin Demin Lobe</h2><p>Recu "+s.matricule+" "+esc(s.nom)+"</p><p>"+esc(ed(s.edId).nom)+" - Agent : "+esc(s.agent)+"</p><p>Cotise "+fmt(d.c)+" Reste "+fmt(d.reste)+"</p>"+tableauKit(kit(s.kitId),"client"));
+w.document.close();w.print();}
+function creerAgent(){var nom=el("ag_nom").value.trim(),code=el("ag_code").value.trim();
+if(!nom||code.length!==4){alert("Nom et code de 4 chiffres");return;}
+S.agents.push({nom:nom,code:code});save();render();}
+function creerEdition(){var nom=el("ed_nom").value.trim();if(!nom)return;
+S.editions.push({id:Date.now(),nom:nom,type:"mensuelle"});save();render();}
+function creerKit(){var nom=el("kit_nom").value.trim();if(!nom)return;
+S.kits.push({id:Date.now(),edId:Number(el("kit_ed").value),nom:nom,articles:[]});save();render();}
+function ajouterArticle(kitId){var k=kit(kitId);
+k.articles.push({article:el("art_nom_"+kitId).value,nombre:Number(el("art_nb_"+kitId).value||1),prix:Number(el("art_prix_"+kitId).value||0)});
+save();render();}
+function nouveauClient(){
+var nom=el("cl_nom").value.trim(),tel=el("cl_tel").value.trim();
+var kitId=Number(el("cl_kit").value),k=kit(kitId);
+var agent=S.current==="Direction"?el("cl_agent").value:S.current;
+if(!nom||!tel){alert("Nom et telephone");return;}
+var mat="A"+("00"+(S.clients.length+1)).slice(-3);
+S.clients.push({matricule:mat,nom:nom,tel:tel});
+S.subs.push({id:Date.now(),matricule:mat,nom:nom,agent:agent,edId:k.edId,kitId:kitId,penalite:0});
+save();alert("Cliente inscrite, matricule "+mat);S.tab="Clients";render();}
+function encaisser(){
+var subId=Number(el("enc_sub").value),montant=Number(el("enc_montant").value);
+if(!montant){alert("Mets le montant");return;}
+S.mouvements.push({id:Date.now(),subId:subId,montant:montant,date:new Date().toISOString().slice(0,10),agent:S.current});
+save();alert("Encaissement enregistre");render();}
+document.addEventListener("click",function(e){
+var t=e.target;
+if(t.dataset&&t.dataset.tab){S.tab=t.dataset.tab;save();render();return;}
+if(!t.dataset||!t.dataset.action)return;
+if(t.dataset.action==="login"){
+var compte=el("compte").value,code=el("code").value;
+if(compte==="Direction"&&code===S.codeDirection)S.current="Direction";
+else{var a=S.agents.find(function(x){return x.nom===compte&&x.code===code;});
+if(a){S.current=a.nom;S.accesDirection[a.nom]=new Date().toLocaleString();}}
+if(!S.current){alert("Code incorrect");return;}S.tab="Accueil";save();render();}
+if(t.dataset.action==="loginCliente"){
+var mat=el("cl_mat").value.trim().toUpperCase(),tel=el("cl_tel").value.trim();
+var c=S.clients.find(function(x){return x.matricule===mat&&x.tel===tel;});
+if(!c){alert("Matricule ou telephone incorrect");return;}
+S.current="CLIENTE:"+mat;S.tab="Accueil";save();render();}
+if(t.dataset.action==="quitter"){S.current=null;save();render();}
+});
+function render(){var a=el("app");
+if(!S.current){
+if(LIEN==="agent"){
+a.innerHTML="<div class=card><h2>Interface Agent</h2><select id=compte>"
++S.agents.map(function(x){return "<option>"+esc(x.nom)+"</option>";}).join("")
++"</select><input id=code type=password inputmode=numeric maxlength=4 placeholder='Code agent 4 chiffres'><button data-action=login>Entrer</button></div>";return;}
+if(LIEN==="cliente"){
+a.innerHTML="<div class=card><h2>Interface Cliente</h2><input id=cl_mat placeholder=Matricule><input id=cl_tel placeholder=Telephone><button class=gold data-action=loginCliente>Entrer</button></div>";return;}
+a.innerHTML="<div class=card><h2>Interface Direction</h2><input type=hidden id=compte value=Direction><input id=code type=password inputmode=numeric maxlength=6 placeholder='Code Direction 6 chiffres'><p><small>123456 par defaut</small></p><button data-action=login>Entrer</button></div>";return;}
+var isCliente=S.current.indexOf("CLIENTE:")===0;
+var matCliente=isCliente?S.current.slice(8):null;
+var cliente=isCliente?S.clients.find(function(c){return c.matricule===matCliente;}):null;
+var isDir=S.current==="Direction";
+var role=isDir?"direction":(isCliente?"client":"agent");
+var mySubs=isDir?S.subs:(isCliente?S.subs.filter(function(s){return s.matricule===matCliente;}):S.subs.filter(function(s){return s.agent===S.current;}));
+var tabs=isDir?["Accueil","Clients","Nouveau","Encaisser","Distribution","Messages","Editions","Kits","Agents"]:(isCliente?["Accueil","Notifications"]:["Accueil","MesClients","Nouveau","Encaisser","Distribution","Messages"]);
+if(tabs.indexOf(S.tab)<0)S.tab="Accueil";
+var h="<div style='display:flex;justify-content:space-between'><b>"+(isDir?"Direction":(isCliente?esc(cliente?cliente.nom:matCliente):esc(S.current)))+"</b><button class=sec data-action=quitter>Quitter</button></div>";
+if(!isDir&&!isCliente&&S.accesDirection[S.current])h+="<div class=trace>Direction entree le "+esc(S.accesDirection[S.current])+"</div>";
+if(isCliente&&nonLusCliente(matCliente))h+="<div class=trace data-tab=Notifications>"+nonLusCliente(matCliente)+" nouveau(x) message(s)</div>";
+h+="<div class=tabs>"+tabs.map(function(t){return "<button data-tab="+t+" class="+(t===S.tab?"on":"")+">"+t+"</button>";}).join("")+"</div>";
+if(isCliente&&S.tab==="Accueil"){
+h+="<div class=card><h3>Mon suivi</h3>"+mySubs.map(function(s){var d=dispatch(s);
+return "<p><span class=badge>"+esc(ed(s.edId).nom)+"</span><br>"+esc(kit(s.kitId).nom)+tableauKit(kit(s.kitId),"client")+"Deja paye "+fmt(d.c)+" / "+fmt(d.o)+"<br>Reste a payer "+fmt(d.reste)+"</p>";}).join("")+"</div>";}
+if(isCliente&&S.tab==="Notifications"){var mes=mesMessagesCliente(matCliente);
+h+="<div class=card><h3>Notifications</h3>"+(mes.length?mes.slice().reverse().map(function(m){return "<p>"+esc(m.date)+"<br>"+esc(m.texte)+"<button class=sec onclick=lireMessageCliente("+m.id+")>Lu</button></p>";}).join(""):"<p>Aucune</p>")+"</div>";}
+if(!isCliente&&S.tab==="Accueil"){
+var tt=mySubs.reduce(function(x,s){return x+cotise(s.id);},0);
+var obj=mySubs.reduce(function(x,s){return x+objectif(s);},0);
+var soldes=mySubs.filter(function(s){return dispatch(s).solde;}).length;
+h+="<div class=grid><div class=stat>Total encaisse<div class=big>"+fmt(tt)+"</div></div><div class=stat>Mes clientes<div class=big>"+(isDir?S.clients.length:mySubs.length)+"</div></div>"
++"<div class=stat>Reste a encaisser<div class=big>"+fmt(Math.max(obj-tt,0))+"</div></div><div class=stat>Soldes<div class=big>"+soldes+"/"+mySubs.length+"</div></div></div>";
+var al=mySubs.filter(function(s){return !dispatch(s).solde;}).map(function(s){return s.matricule+" "+s.nom+" reste "+fmt(dispatch(s).reste)+" ("+ed(s.edId).nom+")";});
+h+="<div class=card><h3>Alertes, a encaisser ("+al.length+")</h3>"+al.map(function(x){return "<p>"+esc(x)+"</p>";}).join("")+"</div>";
+h+="<div class=card><h3>Par edition</h3>"+S.editions.map(function(e){var ss=mySubs.filter(function(s){return s.edId===e.id;});
+return "<p>"+esc(e.nom)+" - "+ss.length+" cliente(s) - "+fmt(ss.reduce(function(x,s){return x+cotise(s.id);},0))+"</p>";}).join("")+"</div>";
+var nb=isDir?6:4;
+h+="<div class=card><h3>Changer code ("+nb+")</h3><input id=old_code type=password maxlength="+nb+" placeholder=Ancien><input id=new_code type=password maxlength="+nb+" placeholder=Nouveau><input id=new_code2 type=password maxlength="+nb+" placeholder=Confirmer><button onclick=changerCode()>Changer</button></div>";
+if(isDir)h+="<div class=card><button class=gold onclick=exporter()>Exporter</button><input type=file onchange=importer(this)></div>";}
+if(S.tab==="Nouveau"&&!isCliente){
+h+="<div class=card><h3>Nouvelle cliente</h3><input id=cl_nom placeholder='Nom de la cliente'><input id=cl_tel placeholder=Telephone>";
+if(isDir)h+="<select id=cl_agent>"+S.agents.map(function(x){return "<option>"+esc(x.nom)+"</option>";}).join("")+"</select>";
+h+="<select id=cl_kit>"+S.kits.map(function(k){return "<option value="+k.id+">"+esc(k.nom)+" ("+esc(ed(k.edId).nom)+")</option>";}).join("")+"</select>"
++"<button onclick=nouveauClient()>Inscrire la cliente</button></div>";}
+if(S.tab==="Encaisser"&&!isCliente){
+h+="<div class=card><h3>Encaisser</h3><select id=enc_sub>"
++mySubs.map(function(s){return "<option value="+s.id+">"+s.matricule+" "+esc(s.nom)+" - "+esc(ed(s.edId).nom)+"</option>";}).join("")
++"</select><input id=enc_montant type=number placeholder='Montant recu'><button class=gold onclick=encaisser()>Enregistrer</button></div>";}
+if(S.tab==="Agents"&&isDir){
+h+="<div class=card><h3>Creer un agent</h3><input id=ag_nom placeholder='Nom de agent'><input id=ag_code type=password maxlength=4 placeholder='Code 4 chiffres'><button onclick=creerAgent()>Creer agent</button></div>"
++"<div class=card><h3>Les agents</h3>"+S.agents.map(function(x){return "<p>"+esc(x.nom)+"</p>";}).join("")+"</div>";}
+if(S.tab==="Editions"&&isDir){
+h+="<div class=card><h3>Creer une edition</h3><input id=ed_nom placeholder='Nom edition'><button onclick=creerEdition()>Creer edition</button></div>"
++"<div class=card>"+S.editions.map(function(e){return "<p><span class=badge>"+esc(e.nom)+"</span></p>";}).join("")+"</div>";}
+if(S.tab==="Kits"&&isDir){
+h+="<div class=card><h3>Creer un kit</h3><input id=kit_nom placeholder='Nom du kit'><select id=kit_ed>"
++S.editions.map(function(e){return "<option value="+e.id+">"+esc(e.nom)+"</option>";}).join("")
++"</select><button onclick=creerKit()>Creer kit</button></div>";
+S.kits.forEach(function(k){
+h+="<div class=card><span class=badge>"+esc(ed(k.edId).nom)+"</span><h3>"+esc(k.nom)+"</h3>"+tableauKit(k,"direction")
++"<input id=art_nom_"+k.id+" placeholder=Article><input id=art_nb_"+k.id+" type=number placeholder=Nombre>"
++"<input id=art_prix_"+k.id+" type=number placeholder='Prix unitaire'><button onclick=ajouterArticle("+k.id+")>Ajouter article</button></div>";});}
+if(S.tab==="Messages"&&isDir){var cible=S.msgCible||"agents";
+h+="<div class=card><h3>Message</h3><select id=msg_cible onchange='S.msgCible=this.value;save();render()'>"
++"<option value=agents "+(cible==="agents"?"selected":"")+">Tous agents</option>"
++"<option value=agent "+(cible==="agent"?"selected":"")+">Un agent</option>"
++"<option value=clients "+(cible==="clients"?"selected":"")+">Clientes edition</option>"
++"<option value=cliente "+(cible==="cliente"?"selected":"")+">Une cliente</option></select>";
+if(cible==="agent")h+="<select id=msg_agent>"+S.agents.map(function(x){return "<option>"+esc(x.nom)+"</option>";}).join("")+"</select>";
+if(cible==="clients")h+="<select id=msg_ed>"+S.editions.map(function(e){return "<option value="+e.id+">"+esc(e.nom)+"</option>";}).join("")+"</select>";
+if(cible==="cliente")h+="<select id=msg_client>"+S.clients.map(function(x){return "<option value="+x.matricule+">"+x.matricule+" "+esc(x.nom)+"</option>";}).join("")+"</select>";
+h+="<textarea id=msg_texte rows=4></textarea><button onclick=envoyerMessage()>Envoyer</button></div>";
+h+="<div class=card>"+S.messages.slice().reverse().map(function(m){return "<p>"+esc(m.date)+" - "+esc(m.destinataire)+"<br>"+esc(m.texte)+"</p>";}).join("")+"</div>";}
+if(S.tab==="Messages"&&!isDir&&!isCliente){
+var mesA=S.messages.filter(function(m){return m.pourAgent===S.current||m.pourAgent==="TOUS_AGENTS";});
+h+="<div class=card><h3>Messages</h3>"+mesA.slice().reverse().map(function(m){return "<p>"+esc(m.texte)+"<button class=sec onclick=lireMessage("+m.id+")>Lu</button></p>";}).join("")+"</div>";}
+if(S.tab==="Clients"||S.tab==="MesClients"||S.tab==="Distribution"){
+var e=ed(S.edId);var rows=mySubs.filter(function(s){return s.edId===S.edId;});
+h+="<div class=card><select onchange=changerEdition(this.value)>"
++S.editions.map(function(x){return "<option value="+x.id+" "+(S.edId===x.id?"selected":"")+">"+esc(x.nom)+"</option>";}).join("")+"</select>";
+if(S.tab==="Distribution")h+="<h3>DISPATCHING "+esc(e.nom)+"</h3>";
+h+="<div class=scroll><table><tr><th>Matricule</th><th>Client</th>"+(isDir?"<th>Agent</th>":"")+"<th>Cotise</th><th>Penalite</th><th>Reste</th><th>Articles</th></tr>";
+h+=rows.map(function(s){var d=dispatch(s);
+return "<tr><td>"+s.matricule+"</td><td>"+esc(s.nom)+"</td>"+(isDir?"<td>"+esc(s.agent)+"</td>":"")+"<td>"+fmt(d.c)+"</td><td>"+fmt(d.pen)+"</td><td>"+fmt(d.reste)+"</td><td>"+tableauKit(kit(s.kitId),role)+"<button class=sec onclick=imprimerRecu("+s.id+")>Recu</button></td></tr>";}).join("");
+h+="</table></div></div>";}
+a.innerHTML=h;
+}
+render();
+</script></body></html>
